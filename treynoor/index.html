@@ -211,7 +211,7 @@
   <div class="wk">
     <div class="wk-head">
       <span class="wk-title" id="wk-title">Past 7 days</span>
-      <div class="rng" role="group" aria-label="Chart range"><button type="button">7D</button><button type="button">30D</button><button type="button">1Y</button></div>
+      <div class="rng" role="group" aria-label="Chart range"><button type="button">24H</button><button type="button">7D</button><button type="button">30D</button><button type="button">6M</button><button type="button">1Y</button></div>
     </div>
     <div id="wk-body">
       <div class="wk-stats"><span id="wk-chg" dir="ltr">—</span><span id="wk-hl"></span></div>
@@ -263,7 +263,7 @@
   const T = {
     en: { title: 'Gold', unit: 'Spot price · per troy ounce · 999.9 fine', loading: 'Loading…', bullion: 'Bullion', bullionNote: '999.9 fine · spot value, no premium',
           size: 'Size', priceCol: 'Price', note: 'Chart based on PAX Gold, a digital token backed by real gold, so it follows the gold price closely',
-          rngTitle: ['Past 7 days', 'Past 30 days', 'Past year'], rngShort: ['7D', '30D', '1Y'],
+          rngTitle: ['Last 24 hours', 'Past 7 days', 'Past 30 days', 'Past 6 months', 'Past year'], rngShort: ['24H', '7D', '30D', '6M', '1Y'],
           USD: 'USD', SAR: 'SAR', hi: 'H', lo: 'L', stale: 'stale', noPrice: 'Price unavailable', noChart: 'Chart unavailable',
           sizes: ['1 g', '1 oz (31.10 g)', '1 kg'], locale: 'en-GB',
           mGold: 'Gold', mSilver: 'Silver', doc: 'Gold Price', chartLabel: 'Gold price chart',
@@ -274,7 +274,7 @@
           sizes_silver: ['1 oz (31.10 g)', '10 oz (311.03 g)', '1 kg', '100 oz (3.11 kg)'] },
     ar: { title: 'الذهب', unit: 'السعر الفوري · للأونصة · نقاوة 999.9', loading: 'جارٍ التحميل…', bullion: 'السبائك', bullionNote: 'نقاوة 999.9 · قيمة فورية، بدون رسوم',
           size: 'الوزن', priceCol: 'السعر', note: 'الرسم مبني على PAX Gold، وهو رمز رقمي مغطّى بذهب حقيقي، لذا يتبع سعر الذهب عن قرب',
-          rngTitle: ['آخر 7 أيام', 'آخر 30 يوماً', 'آخر سنة'], rngShort: ['7 أيام', '30 يوماً', 'سنة'],
+          rngTitle: ['آخر 24 ساعة', 'آخر 7 أيام', 'آخر 30 يوماً', 'آخر 6 أشهر', 'آخر سنة'], rngShort: ['24 ساعة', '7 أيام', '30 يوماً', '6 أشهر', 'سنة'],
           USD: 'دولار', SAR: 'ريال', hi: 'أعلى', lo: 'أدنى', stale: 'غير محدّث', noPrice: 'السعر غير متاح', noChart: 'الرسم غير متاح',
           sizes: ['1 غرام', '1 أونصة (31.10 غرام)', '1 كيلو'], locale: 'ar-u-nu-latn-ca-gregory',
           mGold: 'ذهب', mSilver: 'فضة', doc: 'سعر الذهب', chartLabel: 'رسم سعر الذهب',
@@ -470,9 +470,12 @@
   const KLINES = 'https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT';
   const HISTORY_URL = '../history.json';                               // written once a day by the GitHub job
   const MIN = 60 * 1000, HOUR = 60 * MIN, RIYADH_OFFSET = 3 * HOUR;   // Riyadh is UTC+3 all year
+  // 24h is drawn from the hourly record (spotHourly) and 6m from the daily history (the 1y range) in history.json.
   const RANGES = [
+    { id: '24h', interval: '1h', ms: HOUR,      n: 24,  maxAge: 5 * MIN,  tick: 'hour'  },   // hourly
     { id: '7d',  interval: '1h', ms: HOUR,      n: 168, maxAge: 5 * MIN,  tick: 'day'   },   // hourly
     { id: '30d', interval: '4h', ms: 4 * HOUR,  n: 180, maxAge: 30 * MIN, tick: 'week'  },   // every 4 hours
+    { id: '6m',  interval: '1d', ms: 24 * HOUR, n: 183, maxAge: 30 * MIN, tick: 'mon'   },   // daily
     { id: '1y',  interval: '1d', ms: 24 * HOUR, n: 365, maxAge: 30 * MIN, tick: 'month' },   // daily
   ];
   const ROTATE_MS = 10 * 1000;
@@ -484,12 +487,17 @@
   const fmt = (ts, o) => new Date(ts).toLocaleString(t('locale'), Object.assign({ timeZone: 'Asia/Riyadh' }, o));
   const dayNum = ts => Math.floor((ts + RIYADH_OFFSET) / 86400000);
   // Tick key per point: a new tick starts where the key changes.
-  const tickKey = { day: ts => dayNum(ts), week: ts => Math.floor((dayNum(ts) + 4) / 7),   // weeks start Sunday
+  const tickKey = { hour: ts => Math.floor((ts + RIYADH_OFFSET) / (6 * HOUR)),                 // every 6 hours
+                    day: ts => dayNum(ts), week: ts => Math.floor((dayNum(ts) + 4) / 7),   // weeks start Sunday
+                    mon: ts => fmt(ts, { year: 'numeric', month: 'numeric' }),
                     month: ts => fmt(ts, { year: 'numeric', month: 'numeric' }) };
-  const tickLabel = { day: ts => fmt(ts, { weekday: 'short' }), week: ts => fmt(ts, { day: 'numeric', month: 'short' }),
-                      month: ts => fmt(ts, { month: 'long' }) };
-  const tipFmt = { '7d': { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' },
+  const tickLabel = { hour: ts => fmt(ts, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+                      day: ts => fmt(ts, { weekday: 'short' }), week: ts => fmt(ts, { day: 'numeric', month: 'short' }),
+                      mon: ts => fmt(ts, { month: 'short' }), month: ts => fmt(ts, { month: 'long' }) };
+  const tipFmt = { '24h': { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' },
+                   '7d': { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' },
                    '30d': { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' },
+                   '6m': { day: 'numeric', month: 'short', year: 'numeric' },
                    '1y': { day: 'numeric', month: 'short', year: 'numeric' } };
 
   // Stored history first (spot prices, written every hour by the GitHub job), then the live price on top.
@@ -505,7 +513,16 @@
     } catch (e) { /* no file: fall back to fetching everything live */ }
   }
   const candles = k => ({ t: k.map(x => x[6] + 1), o: k.map(x => +x[1]), h: k.map(x => +x[2]), l: k.map(x => +x[3]), c: k.map(x => +x[4]) });
-  const WINDOW = { '7d': 7 * 24 * HOUR, '30d': 31 * 24 * HOUR, '1y': 366 * 24 * HOUR };
+  const WINDOW = { '24h': 24 * HOUR, '7d': 7 * 24 * HOUR, '30d': 31 * 24 * HOUR, '6m': 183 * 24 * HOUR, '1y': 366 * 24 * HOUR };
+  // Where each range's stored data comes from in history.json.
+  function baseOf(src, id) {
+    if (!src) return null;
+    if (id === '24h') {
+      const r = src.spotHourly;
+      return r && r.t && r.t.length > 1 ? { t: r.t, o: r.p, h: r.p, l: r.p, c: r.p, src: 'spot' } : null;
+    }
+    return src.ranges && src.ranges[id === '6m' ? '1y' : id];
+  }
 
   async function loadRange(m, r, force) {
     const cached = data[m][r.id];
@@ -513,16 +530,18 @@
     try {
       // t = end of each period. Gold sits at the top level of history.json, silver under "silver".
       const src = hist && (m === 'gold' ? hist : hist.silver);
-      const base = src && src.ranges && src.ranges[r.id];
+      const base = baseOf(src, r.id);
       const spot = !!(base && base.src && base.src !== 'paxg');
       if (m !== 'gold' && !(base && base.t && base.t.length > 1)) return;   // silver: no live fallback, keep the last data
-      let s;
+      let s, end = Date.now();
       if (base && base.t && base.t.length > 1) {
         s = { t: base.t.slice(), o: base.o.slice(), h: base.h.slice(), l: base.l.slice(), c: base.c.slice() };
         if (spot) {
           // Spot history: add the live spot price as the newest point.
           const p = load(METALS[m].key), lastT = s.t[s.t.length - 1];
-          if (p && p.usd > 0 && p.at > lastT) ['t', 'o', 'h', 'l', 'c'].forEach(f => s[f].push(f === 't' ? p.at : p.usd));
+          // 24h: when the market is shut (no new hourly entry for 2 hours), show the last 24 hours of trading.
+          if (r.id === '24h' && end - lastT > 2 * HOUR) end = lastT;
+          else if (p && p.usd > 0 && p.at > lastT) ['t', 'o', 'h', 'l', 'c'].forEach(f => s[f].push(f === 't' ? p.at : p.usd));
         } else {
           // PAXG history: top up with the Binance candles since the file was written.
           try {
@@ -540,7 +559,7 @@
       }
       // Keep the window for this range: by time for spot, by candle count for PAXG.
       let from = Math.max(0, s.t.length - r.n);
-      if (spot) { from = s.t.findIndex(tt => tt > Date.now() - WINDOW[r.id]); if (from < 0) from = 0; }
+      if (spot) { from = s.t.findIndex(tt => tt > end - WINDOW[r.id]); if (from < 0) from = 0; }
       ['t', 'o', 'h', 'l', 'c'].forEach(f => { s[f] = s[f].slice(from); });
       if (s.t.length < 2 || s.c.some(v => !(v > 0))) throw new Error('bad data');
       const w = { t: s.t, c: s.c, open: s.o[0], hi: Math.max(...s.h), lo: Math.min(...s.l), at: Date.now() };
