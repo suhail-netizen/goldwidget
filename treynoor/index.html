@@ -433,13 +433,32 @@
     if (shown[metal]) render(...shown[metal]);
     else { lastShown = null; $('price').textContent = '--'; $('bars-body').innerHTML = ''; $('chg').textContent = '—'; $('time').textContent = t('noPrice'); showMarket(); }
   }
+  // Live fallback when the main feed is stale: Binance futures, then Bybit index. Returns a USD/oz price or null.
+  const STALE_MS = 30 * 60 * 1000;
+  async function liveSpot(m) {
+    const sym = (m === 'gold' ? 'XAU' : 'XAG') + 'USDT';
+    try {
+      const j = await fetchJson('https://fapi.binance.com/fapi/v1/ticker/price?symbol=' + sym);
+      const p = parseFloat(j.price); if (p > 0) return p;
+    } catch (e) {}
+    try {
+      const j = await fetchJson('https://api.bybit.com/v5/market/tickers?category=linear&symbol=' + sym);
+      const p = parseFloat(j.result.list[0].indexPrice); if (p > 0) return p;
+    } catch (e) {}
+    return null;
+  }
   async function updateMetal(m) {
     const M = METALS[m], last = load(M.key);
     try {
       // Step 1: spot price in USD per ounce.
-      const g = await fetchJson(M.url);
+      let g = await fetchJson(M.url);
       if (typeof g.price !== 'number' || !(g.price > 0)) throw new Error('bad price');
-      const at = g.updatedAt ? Date.parse(g.updatedAt) : Date.now();
+      let at = g.updatedAt ? Date.parse(g.updatedAt) : Date.now();
+      // gold-api.com sometimes stops updating (quotes hours old). Then use a live futures price instead.
+      if (Date.now() - at > STALE_MS) {
+        const live = await liveSpot(m);
+        if (live) { g = { price: live }; at = Date.now(); }
+      }
       // Keep the previous comparison point when the source hasn't moved to a new quote yet.
       const prev = last ? (last.at === at ? last.prev : last.usd) : null;
       const p = { usd: g.price, at, prev };

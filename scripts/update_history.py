@@ -21,6 +21,7 @@ Times are the END of each period in ms (UTC). Only finished periods are stored; 
 Standard library only.
 """
 import calendar
+import datetime
 import json
 import os
 import sys
@@ -73,6 +74,24 @@ def paxg(interval, limit, now_ms):
             for r in k if r[6] < now_ms]
 
 
+def live_spot(symbol):
+    """Live fallback price (USD/oz) from futures markets; tries several because some block some regions."""
+    sym = symbol + 'USDT'
+    tries = (
+        (f'https://fapi.binance.com/fapi/v1/ticker/price?symbol={sym}', lambda j: j['price']),
+        (f'https://api.bybit.com/v5/market/tickers?category=linear&symbol={sym}', lambda j: j['result']['list'][0]['indexPrice']),
+        (f'https://www.okx.com/api/v5/market/ticker?instId={symbol}-USDT-SWAP', lambda j: j['data'][0]['last']),
+    )
+    for url, pick in tries:
+        try:
+            v = round(float(pick(get_json(url))), 2)
+            if v > 0:
+                return v
+        except Exception:
+            continue
+    return None
+
+
 def record_hourly(symbol, rec, now_ms):
     """Append the current spot price to our own hourly record (skip if the market is closed / unchanged)."""
     rec = rec or {'t': [], 'p': []}
@@ -82,6 +101,16 @@ def record_hourly(symbol, rec, now_ms):
         price = round(float(g['price']), 2)
         if not price > 0:
             raise ValueError('bad price')
+        # gold-api.com sometimes stops updating (quotes hours old): then record a live futures price instead.
+        try:
+            age = now_ms - datetime.datetime.fromisoformat(g['updatedAt'].replace('Z', '+00:00')).timestamp() * 1000
+        except Exception:
+            age = 0
+        if age > 30 * 60 * 1000:
+            live = live_spot(symbol)
+            if live:
+                print(f'{symbol} hourly: gold-api quote is {age / 60000:.0f} min old, using live {live}')
+                price = live
         slot = now_ms // HOUR * HOUR                        # the hour this run belongs to (never in the future)
         if t and t[-1] == slot:
             p[-1] = price
