@@ -1,5 +1,5 @@
 {
-"generatedAt":"2027-01-01T01:02:00Z",
+"generatedAt":"2027-01-01T02:02:00Z",
 "source":"gold-api.com spot (XAU gold, XAG silver); PAXGUSDT (Binance) only where gold spot is missing",
 "ranges":{
 "1y":{
@@ -2390,7 +2390,7 @@
 1798761600000
 ],
 "o":[
-3581.98,
+3580.7,
 3600.62,
 3625.28,
 3634.45,
@@ -6912,7 +6912,7 @@
 1798761600000
 ],
 "o":[
-42.61,
+42.45,
 43.16,
 43.71,
 43.71,
